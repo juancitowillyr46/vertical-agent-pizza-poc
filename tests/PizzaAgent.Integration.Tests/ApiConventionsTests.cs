@@ -1,18 +1,16 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace PizzaAgent.Integration.Tests;
 
-public sealed class ApiConventionsTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
+[Collection(ApiTests.Name)]
+public sealed class ApiConventionsTests(ApiFixture api)
 {
     [Fact]
     public async Task An_unknown_route_answers_problem_details_with_code()
     {
-        using HttpClient client = factory.CreateClient();
-
-        using HttpResponseMessage response = await client.GetAsync(new Uri("/unknown", UriKind.Relative));
+        using HttpResponseMessage response = await api.Client.GetAsync(new Uri("/unknown", UriKind.Relative));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
@@ -27,9 +25,7 @@ public sealed class ApiConventionsTests(WebApplicationFactory<Program> factory) 
     [InlineData("/scalar/")]
     public async Task The_documentation_is_served_in_development(string path)
     {
-        using HttpClient client = factory.CreateClient();
-
-        using HttpResponseMessage response = await client.GetAsync(new Uri(path, UriKind.Relative));
+        using HttpResponseMessage response = await api.Client.GetAsync(new Uri(path, UriKind.Relative));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }

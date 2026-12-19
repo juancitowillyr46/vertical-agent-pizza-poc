@@ -1,0 +1,43 @@
+name: pizza-agent
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: pizza
+      POSTGRES_DB: pizza_agent
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: the temporary server of the first start only listens on the socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "pizza", "-d", "pizza_agent"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    build:
+      context: .
+      dockerfile: database/migrate.Dockerfile
+    environment:
+      ConnectionStrings__Default: Host=postgres;Database=pizza_agent;Username=pizza;Password=${POSTGRES_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  seed:
+    image: postgres:17-alpine
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./database/seed/seed.sql:/seed.sql:ro
+    command: ["psql", "-h", "postgres", "-U", "pizza", "-d", "pizza_agent", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "/seed.sql"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-data:
