@@ -15,7 +15,7 @@ obj/
 *.suo
 *.rsuser
 TestResults/
-coverage*/
+/coverage*/
 
 # --- IDE / OS ---
 .vs/
