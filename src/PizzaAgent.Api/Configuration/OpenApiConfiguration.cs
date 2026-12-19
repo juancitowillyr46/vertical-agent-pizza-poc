@@ -54,7 +54,6 @@ internal static class OpenApiConfiguration
     }
 }
 
-/// <summary>Documents the error body the API really sends, with <c>code</c> and <c>errors</c>.</summary>
 internal sealed class ApiProblemTransformer : IOpenApiOperationTransformer
 {
     private const string ProblemContentType = "application/problem+json";

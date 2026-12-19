@@ -8,14 +8,18 @@ public sealed class GetMenuHandler(AppDbContext db)
 {
     public async Task<GetMenuResponse> Handle(string? category, CancellationToken ct)
     {
-        List<Product> products = await ActiveProducts(category)
-            .AsNoTracking()
-            .Include(p => p.Options.OrderBy(o => o.Price))
+        List<MenuProduct> products = await ActiveProducts(category)
             .OrderBy(p => p.Category).ThenBy(p => p.Name)
+            .Select(p => new MenuProduct(
+                p.Id,
+                p.Name,
+                p.Category,
+                p.Kind,
+                p.Options.AsQueryable().OrderBy(o => o.Price).Select(MenuQueries.ToSellable).ToList()))
+            .AsSingleQuery()
             .ToListAsync(ct);
-        IReadOnlyDictionary<Guid, SellableOption> sellable = await db.LoadSellableAsync(products.SelectMany(p => p.Options).Select(o => o.Id), ct);
 
-        return new GetMenuResponse([.. products.Select(p => ToItem(p, [.. p.Options.Select(o => sellable[o.Id])]))]);
+        return new GetMenuResponse([.. products.Select(ToItem)]);
     }
 
     private IQueryable<Product> ActiveProducts(string? category)
@@ -30,14 +34,16 @@ public sealed class GetMenuHandler(AppDbContext db)
         return active.Where(p => p.Category == lowercaseCategory);
     }
 
-    private static MenuItemResponse ToItem(Product product, IReadOnlyList<SellableOption> options) =>
+    private static MenuItemResponse ToItem(MenuProduct product) =>
         new(
             product.Id,
             product.Name,
             product.Category,
             product.Kind,
-            [.. options.Select(o => new MenuOptionResponse(o.Id, o.Label, o.Price, o.IsAvailable))],
+            [.. product.Options.Select(o => new MenuOptionResponse(o.Id, o.Label, o.Price, o.IsAvailable))],
             product.Kind == ProductKind.Combo
-                ? [.. options.Take(1).SelectMany(o => o.Components).Select(c => new MenuComponentResponse(c.Name, c.Quantity))]
+                ? [.. product.Options.Take(1).SelectMany(o => o.Components).Select(c => new MenuComponentResponse(c.Name, c.Quantity))]
                 : null);
+
+    private sealed record MenuProduct(Guid Id, string Name, string Category, ProductKind Kind, IReadOnlyList<SellableOption> Options);
 }

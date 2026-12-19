@@ -3,12 +3,10 @@ using PizzaAgent.Api.Infrastructure.Database;
 
 namespace PizzaAgent.Api.Configuration;
 
-/// <summary>PostgreSQL connection. The connection string lives in User Secrets or the environment.</summary>
 public static class DatabaseConfiguration
 {
     private const string ConnectionStringName = "Default";
 
-    /// <summary>Options shared by the API and whoever applies the migrations.</summary>
     public static DbContextOptionsBuilder UseAppDatabase(this DbContextOptionsBuilder options, string connectionString)
     {
         ArgumentNullException.ThrowIfNull(options);

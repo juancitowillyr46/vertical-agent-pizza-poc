@@ -11,7 +11,6 @@ public sealed record PricedOrder(IReadOnlyList<PricedLine> Lines)
     public int TotalWith(int deliveryFee) => Subtotal + deliveryFee;
 }
 
-/// <summary>The only place that prices an order; prices always come from the menu, never from the request.</summary>
 public static class OrderPricing
 {
     /// <summary>With <see cref="MaxQuantity"/> per line, keeps any total within an <c>integer</c>.</summary>

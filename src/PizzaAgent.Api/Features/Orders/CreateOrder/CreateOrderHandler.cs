@@ -15,8 +15,7 @@ public sealed class CreateOrderHandler(AppDbContext db, TimeProvider time)
             return OrderErrors.ConfirmationRequired;
         }
 
-        RequestedLine[] requested = [.. request.Items!.Select(i => new RequestedLine(i.OptionId, i.Quantity, i.Notes))];
-        Result<PricedOrder> pricing = OrderPricing.Price(requested, await db.LoadSellableAsync(requested.Select(l => l.OptionId), ct));
+        Result<PricedOrder> pricing = await db.PriceAsync(request.Items!.Select(i => new RequestedLine(i.OptionId, i.Quantity, i.Notes)), ct);
         if (!pricing.IsSuccess)
         {
             return pricing.Error;

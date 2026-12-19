@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace PizzaAgent.Api.Infrastructure.Database;
 
-/// <summary>Variant of a product the customer can buy (size or presentation).</summary>
 public sealed class ProductOption
 {
     public Guid Id { get; set; }

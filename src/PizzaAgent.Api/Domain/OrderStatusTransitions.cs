@@ -1,6 +1,5 @@
 namespace PizzaAgent.Api.Domain;
 
-/// <summary>State machine of an order: confirmed → preparing → on_the_way → delivered, cancellable until it is on the way.</summary>
 public static class OrderStatusTransitions
 {
     private static readonly Dictionary<OrderStatus, OrderStatus[]> NextByCurrent = new()

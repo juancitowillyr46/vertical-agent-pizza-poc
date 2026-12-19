@@ -4,7 +4,6 @@ namespace PizzaAgent.Api.Infrastructure.Http;
 
 internal static class ValidationFilter
 {
-    /// <summary>Runs the slice's <see cref="IValidator{T}"/> before the handler and answers 400 <c>invalid_parameters</c> with <c>errors</c> per field.</summary>
     public static RouteHandlerBuilder WithValidation<TRequest>(this RouteHandlerBuilder builder)
         where TRequest : class =>
         builder.AddEndpointFilter(async (context, next) =>

@@ -30,7 +30,6 @@ public sealed class Order
         SetStatus(OrderStatus.Confirmed, now);
     }
 
-    /// <summary>Moves the order to <paramref name="next"/> and records it, unless the state machine forbids it.</summary>
     public bool TryMoveTo(OrderStatus next, DateTime now)
     {
         if (!OrderStatusTransitions.IsAllowed(Status, next))

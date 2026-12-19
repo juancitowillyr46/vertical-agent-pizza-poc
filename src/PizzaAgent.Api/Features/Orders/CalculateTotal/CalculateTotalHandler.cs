@@ -9,8 +9,7 @@ public sealed class CalculateTotalHandler(AppDbContext db)
     public async Task<Result<CalculateTotalResponse>> Handle(CalculateTotalRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        RequestedLine[] requested = [.. request.Items!.Select(i => new RequestedLine(i.OptionId, i.Quantity, i.Notes))];
-        Result<PricedOrder> pricing = OrderPricing.Price(requested, await db.LoadSellableAsync(requested.Select(l => l.OptionId), ct));
+        Result<PricedOrder> pricing = await db.PriceAsync(request.Items!.Select(i => new RequestedLine(i.OptionId, i.Quantity, i.Notes)), ct);
         if (!pricing.IsSuccess)
         {
             return pricing.Error;

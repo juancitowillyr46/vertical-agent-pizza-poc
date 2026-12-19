@@ -1,6 +1,5 @@
 namespace PizzaAgent.Api.Infrastructure.Geo;
 
-/// <summary>Great-circle distance between two coordinates (Haversine).</summary>
 public static class DistanceCalculator
 {
     private const double EarthRadiusKm = 6371.0088;

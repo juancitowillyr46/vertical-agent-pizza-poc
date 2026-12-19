@@ -4,7 +4,6 @@ using PizzaAgent.Api.Infrastructure.Database;
 
 namespace PizzaAgent.Api.Features.Orders;
 
-/// <summary>Changes the status of an order and records it in the history, safely against simultaneous changes.</summary>
 public sealed class OrderStatusWriter(AppDbContext db, TimeProvider time)
 {
     public async Task<Result<Order>> MoveAsync(Guid orderId, OrderStatus next, Func<OrderStatus, Error> rejection, CancellationToken ct)

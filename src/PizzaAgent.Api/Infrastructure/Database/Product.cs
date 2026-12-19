@@ -14,7 +14,6 @@ public sealed class Product
     public bool IsActive { get; set; } = true;
     public List<ProductOption> Options { get; } = [];
 
-    /// <summary>Components; empty unless the product is a combo.</summary>
     public List<ComboItem> ComboItems { get; } = [];
 }
 

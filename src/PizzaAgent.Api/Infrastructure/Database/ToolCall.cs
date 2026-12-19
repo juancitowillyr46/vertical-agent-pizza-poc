@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace PizzaAgent.Api.Infrastructure.Database;
 
-/// <summary>Function requested by the model, with its arguments and result as JSON.</summary>
 public sealed class ToolCall
 {
     public Guid Id { get; set; }
