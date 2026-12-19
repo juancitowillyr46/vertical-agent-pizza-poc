@@ -11,6 +11,7 @@ namespace PizzaAgent.Api.Configuration;
 /// <param name="Detail">What happened and how to correct the request.</param>
 /// <param name="Instance">Request path.</param>
 /// <param name="Code">Stable error code in snake_case.</param>
+/// <param name="TraceId">Identifier to find the request in the logs.</param>
 /// <param name="Errors">Validation errors by field (camelCase path), only in validation errors.</param>
 public sealed record ApiProblem(
     string Type,
@@ -19,6 +20,7 @@ public sealed record ApiProblem(
     string Detail,
     string? Instance,
     string Code,
+    string TraceId,
     IReadOnlyDictionary<string, string[]>? Errors = null);
 
 internal static class OpenApiConfiguration
