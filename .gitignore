@@ -1,0 +1,30 @@
+# --- Secrets (never commit) ---
+.env
+.env.*
+!.env.example
+*.pfx
+*.pem
+*.key
+appsettings.*.local.json
+secrets.json
+
+# --- .NET ---
+bin/
+obj/
+*.user
+*.suo
+*.rsuser
+TestResults/
+coverage*/
+
+# --- IDE / OS ---
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# --- Claude Code (local settings) ---
+.claude/settings.local.json
