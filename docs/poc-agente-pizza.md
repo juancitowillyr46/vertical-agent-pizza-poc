@@ -1,7 +1,7 @@
 # POC: agente vertical para pedir pizza
 
 Creado: 2026-12-19
-Estado: en definición
+Estado: concluida el 2026-12-20
 
 ## Propósito
 Aprender cómo funciona un agente vertical construyendo uno pequeño. Es un ejercicio de aprendizaje, no una idea de negocio validada. La rentabilidad se revisa después, si se decide.
@@ -14,7 +14,7 @@ Versión mínima para responder una sola pregunta: ¿es técnicamente posible? N
 
 Nota: el objetivo es validar el agente y su flujo, no evaluar un modelo. El modelo es un componente intercambiable; Qwen2.5 7B se usa por ser gratis y local.
 
-## Criterio de éxito (borrador, por confirmar)
+## Criterio de éxito (confirmado el 2026-12-20)
 - Completa correctamente 8 de 10 conversaciones de prueba.
 - Al menos 3 de las 10 son casos difíciles (ver lista abajo).
 - Cero precios o productos inventados en el pedido final.
@@ -665,14 +665,14 @@ Tiempo límite: 2 días (sáb 19 y dom 20 de diciembre de 2026). Si algo no cabe
 
 Distribución sugerida: sábado = pasos 1 a 4; domingo = pasos 5 a 8.
 
-- [ ] 1. Confirmar la pregunta y el criterio de éxito.
+- [x] 1. Confirmar la pregunta y el criterio de éxito.
 - [ ] 2. Crear el menú de ejemplo.
 - [ ] 3. Estructura del proyecto .NET y base de datos.
 - [ ] 4. Implementar las funciones (slices) sin el modelo y probarlas.
 - [x] 5. Conectar el modelo (Ollama) con las funciones.
 - [x] 6. Correr los casos de prueba y registrar resultados.
 - [ ] 7. Repetir los casos que fallen con un modelo más grande (opcional), para saber si el fallo es del modelo o del diseño del agente.
-- [ ] 8. Conclusión y decisión.
+- [x] 8. Conclusión y decisión.
 
 ## Registro de pruebas
 Los 10 casos, como conversaciones completas por /chat con qwen2.5:7b (solo CPU, temperatura 0), el 2026-12-20. Cada pedido se comparó con la base de datos y cada respuesta se leyó.
@@ -765,13 +765,23 @@ El tiempo varía mucho entre ejecuciones: en las anteriores hubo mensajes de has
 - 2026-12-19: se decide Haversine para la cobertura, con establecimientos ficticios (varios) y ubicación como campo aparte en /chat. Se agregan cambio de estados por back-office, cancelación e inactividad (solo borradores), mensajes de ejemplo y plan de WhatsApp con número de prueba. delivery_zones se reemplaza por restaurants.
 
 - 2026-12-19: se conecta el agente con Ollama, con /chat y cliente de consola. Tras cinco ejecuciones reales, el "sí" claro y el estado del pedido pasan del modelo al código.
-- 2026-12-20: se comparan otros modelos y se decide seguir en local con qwen2.5:7b. Se corren los 10 casos: 6 de 10 en la primera ronda y 9 de 10 en la segunda, con reglas nuevas en el código. Falta confirmar el criterio de 8 de 10.
+- 2026-12-20: se comparan otros modelos y se decide seguir en local con qwen2.5:7b. Se corren los 10 casos: 6 de 10 en la primera ronda y 9 de 10 en la segunda, con reglas nuevas en el código.
+- 2026-12-20: se confirma el criterio de 8 de 10 y se escribe la conclusión.
 
 ## Aprendizajes
 (vacío)
 
 ## Conclusión y decisión
-(vacío: ¿funcionó?, ¿qué falló?, ¿seguir, ajustar o descartar?)
+Sí se puede construir el agente con un modelo local, siempre que el código compruebe lo que el modelo guarda y dice. Para usarlo con clientes reales haría falta un modelo más rápido.
+
+| Criterio | Resultado |
+|---|---|
+| 8 de 10 conversaciones bien | 9 de 10 en la última ronda completa |
+| Al menos 3 casos difíciles | 7 de los 8 difíciles bien |
+| Cero precios o productos inventados en el pedido final | Cumplido en esa ronda |
+| Separar los fallos del modelo de los del diseño | Anotado en el registro de pruebas |
+
+Límites: el resultado es optimista, porque las reglas se ajustaron con los mismos casos (3 de 4 en variantes con otras frases). Los 10 casos no se repitieron enteros después del último arreglo. La mediana es de 34 s por mensaje, solo con CPU.
 
 ## Siguientes pasos
 (vacío: qué sigue según la decisión; p. ej. conectar WhatsApp con el número de prueba de Meta, probar un modelo mayor, o cerrar la POC)
