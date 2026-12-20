@@ -6,7 +6,7 @@ internal static class CreateOrderEndpoint
 {
     public static void Map(IEndpointRouteBuilder app) =>
         app.MapPost("/orders", async (CreateOrderRequest request, CreateOrderHandler handler, CancellationToken ct) =>
-                (await handler.Handle(request, ct)).ToCreated(order => $"/orders/{order.Id}"))
+                (await handler.Handle(request, conversationId: null, ct)).ToCreated(order => $"/orders/{order.Id}"))
             .WithValidation<CreateOrderRequest>()
             .WithName("CreateOrder")
             .WithTags("Orders")

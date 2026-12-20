@@ -1,4 +1,5 @@
 using FluentValidation;
+using PizzaAgent.Api.Features.Chat.SendMessage;
 using PizzaAgent.Api.Features.Coverage.CheckDeliveryCoverage;
 using PizzaAgent.Api.Features.Menu.CheckAvailability;
 using PizzaAgent.Api.Features.Menu.GetMenu;
@@ -24,7 +25,8 @@ internal static class FeaturesConfiguration
             .AddScoped<CreateOrderHandler>()
             .AddScoped<GetOrderStatusHandler>()
             .AddScoped<CancelOrderHandler>()
-            .AddScoped<UpdateOrderStatusHandler>();
+            .AddScoped<UpdateOrderStatusHandler>()
+            .AddScoped<SendMessageHandler>();
 
     public static IEndpointRouteBuilder MapFeatures(this IEndpointRouteBuilder app)
     {
@@ -36,6 +38,7 @@ internal static class FeaturesConfiguration
         GetOrderStatusEndpoint.Map(app);
         CancelOrderEndpoint.Map(app);
         UpdateOrderStatusEndpoint.Map(app);
+        SendMessageEndpoint.Map(app);
         return app;
     }
 }

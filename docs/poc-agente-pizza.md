@@ -488,6 +488,27 @@ public sealed record OrderLineResponse(
 - El endpoint HTTP de cada slice es opcional: sirve para probarla sin el modelo (paso 4, con Scalar) y para un futuro panel. Solo /chat lo usa el cliente.
 
 ## Funciones del agente
+### Decisión del 2026-12-19: 5 funciones y borrador en el servidor
+Reemplaza, para el modelo, la lista de 8 funciones de más abajo. Las slices siguen existiendo y el código las usa por dentro.
+
+| Función | Parámetros | Efecto |
+|---|---|---|
+| set_item | product, size?, quantity, notes? | Agrega, cambia o quita (cantidad 0) un producto del borrador |
+| set_customer | name?, phone?, address? | Guarda los datos del cliente |
+| confirm_order | ninguno | Crea el pedido desde el borrador |
+| get_order_status | ninguno | Estado del último pedido de la conversación |
+| cancel_order | ninguno | Descarta el borrador; si no hay, cancela el último pedido |
+
+- El pedido en curso vive en `conversations.draft` (jsonb). El modelo solo envía cambios.
+- El menú va en las instrucciones. La cobertura la calcula el código cuando llega la ubicación.
+- El código redacta el resumen y el total. El resumen acompaña a cada respuesta mientras el pedido esté completo, y solo se puede confirmar el último que vio el cliente.
+- El código rechaza un producto que nadie mencionó en la conversación: el modelo tiende a cambiar lo que no existe por algo parecido.
+- Si el modelo dice que agregó, confirmó o canceló algo sin llamar a la función, inventa un importe o un avance del pedido, o escribe su propio "Resumen de tu pedido", se le pide corregirlo. Si insiste, el cliente recibe un texto fijo.
+- Si el cliente nombra un producto del menú con un pedido en curso y el modelo no llama a ninguna función del pedido, se le pregunta una segunda vez con el pedido real delante.
+- Un "sí" sin nada más después del resumen y las preguntas habituales por el estado del pedido los resuelve el código, sin el modelo. "Sí, pero..." lo interpreta el modelo.
+- El historial que recibe el modelo incluye las funciones que llamó y no incluye los resúmenes.
+
+### Diseño inicial (8 funciones)
 Cada función es un caso de uso (una slice). No es lo mismo que un endpoint: contiene la lógica y devuelve un resultado; el endpoint solo la expone por HTTP.
 - GetMenu
 - CheckAvailability
@@ -645,7 +666,7 @@ Distribución sugerida: sábado = pasos 1 a 4; domingo = pasos 5 a 8.
 - [ ] 2. Crear el menú de ejemplo.
 - [ ] 3. Estructura del proyecto .NET y base de datos.
 - [ ] 4. Implementar las funciones (slices) sin el modelo y probarlas.
-- [ ] 5. Conectar el modelo (Ollama) con las funciones.
+- [x] 5. Conectar el modelo (Ollama) con las funciones.
 - [ ] 6. Correr los casos de prueba y registrar resultados.
 - [ ] 7. Repetir los casos que fallen con un modelo más grande (opcional), para saber si el fallo es del modelo o del diseño del agente.
 - [ ] 8. Conclusión y decisión.
@@ -654,6 +675,46 @@ Distribución sugerida: sábado = pasos 1 a 4; domingo = pasos 5 a 8.
 | Fecha | Caso | Modelo | Resultado | Qué falló |
 |---|---|---|---|---|
 
+### Prueba inicial de modelos (2026-12-19)
+Mensajes sueltos contra Ollama, sin la API: 12 planeados y 6 añadidos después. Solo CPU, temperatura 0, una pasada por mensaje. No es la ejecución de los 10 casos.
+
+| Ronda | Diseño | qwen2.5:7b | qwen2.5:3b |
+|---|---|---|---|
+| 1 | Productos por número de menú, en lista | 9 de 12 | 4 de 12 |
+| 2 | Productos por nombre, en lista | 11 de 18 | 11 de 18 |
+| 3 | Productos por nombre, una llamada por producto, y validaciones en el código | 14 de 18 | 12 de 18 |
+
+Las rondas 2 y 3 descuentan un acierto que el corrector automático dio por bueno sin serlo: en la 2, 7b dijo haber agregado una pizza de piña; en la 3, 3b pidió 1,5 colas.
+
+| Ronda 3 | qwen2.5:7b | qwen2.5:3b |
+|---|---|---|
+| Primer mensaje, con carga del modelo | 79 s | 36 s |
+| Mensajes siguientes | 10 a 77 s | 6 a 20 s |
+
+Decisiones:
+- Modelo por defecto: qwen2.5:7b. El 3b tarda cerca de la mitad, pero llama funciones sin motivo y llegó a negar productos que sí existen.
+- /chat responde sin streaming. Escribir el texto final fue el 27 % de la espera con 7b en la ronda 3; el resto es leer el mensaje y llamar funciones, que el streaming no acorta. El umbral para añadirlo era el 50 %.
+
+### Conversación real por /chat (2026-12-19)
+Con qwen2.5:7b, solo CPU, temperatura 0. Dos conversaciones de guion: la A por la consola y la B directa a /chat. Tampoco es la ejecución de los 10 casos: el código se ajustó con estos mismos mensajes, así que el resultado es optimista.
+
+| Ejecución | Qué falló | Origen | Cambio |
+|---|---|---|---|
+| 1 (solo A) | Copió el resumen con un total inventado ($53.000 en vez de $52.000) y no creó el pedido | Diseño: veía los resúmenes en el historial | Historial sin resúmenes y control de importes |
+| 2 (solo A) | Dijo "dos colas" sin guardarlo y se confirmó una | Modelo, y diseño por dejar confirmar un resumen de dos turnos antes | Resumen en cada respuesta |
+| 3 | No guardó dos de tres cambios e inventó el avance del pedido | Modelo, y probablemente diseño: no veía sus llamadas anteriores | Llamadas en el historial, segunda pregunta y estado contestado por el código |
+| 4 | Guardó los tres cambios, pero no confirmó ningún pedido | Modelo; "¿Cuánto es en total?" falló por un error del código ("cuánto" contaba como "cuatro") | El "sí" claro lo resuelve el código; error corregido |
+| 5 | No agregó la limonada en "Sí, pero agrega una limonada"; respondió con el texto fijo y el resumen sin cambios | Modelo | Ninguno |
+
+En la ejecución 5 los dos pedidos se crearon con los productos y el total que mostraba el resumen ($52.000 cada uno).
+
+| Tiempo por mensaje, ejecución 5 | Segundos |
+|---|---|
+| Mensajes que pasan por el modelo | 10 a 49 |
+| "Sí" claro y estado del pedido (solo código) | menos de 1 |
+
+El tiempo varía mucho entre ejecuciones: en las anteriores hubo mensajes de hasta 98 s.
+
 ## Bitácora
 - 2026-12-19: se define la idea, el stack y el borrador de pregunta y criterios.
 - 2026-12-19: se fija el plazo de la POC en 2 días (19 y 20 de dic) y se agregan riesgos y siguientes pasos.
@@ -661,6 +722,8 @@ Distribución sugerida: sábado = pasos 1 a 4; domingo = pasos 5 a 8.
 - 2026-12-19: se reformula la pregunta: el objetivo es validar el agente vertical, no evaluar un modelo; el modelo local es un medio de prueba. Se añade al criterio de éxito la separación entre fallos del modelo y fallos del diseño. Pendiente confirmar el criterio de 8 de 10.
 - 2026-12-19: se define que el contrato de la API va en inglés, con respuestas estándar (recurso + código HTTP) y errores en ProblemDetails (RFC 9457). Se renombran funciones y carpetas al inglés y se elimina la propuesta de envelope.
 - 2026-12-19: se decide Haversine para la cobertura, con establecimientos ficticios (varios) y ubicación como campo aparte en /chat. Se agregan cambio de estados por back-office, cancelación e inactividad (solo borradores), mensajes de ejemplo y plan de WhatsApp con número de prueba. delivery_zones se reemplaza por restaurants.
+
+- 2026-12-19: se conecta el agente con Ollama, con /chat y cliente de consola. Tras cinco ejecuciones reales, el "sí" claro y el estado del pedido pasan del modelo al código.
 
 ## Aprendizajes
 (vacío)

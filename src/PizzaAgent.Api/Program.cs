@@ -8,6 +8,7 @@ builder.Services.AddApiConventions();
 builder.Services.AddApiDocumentation();
 builder.Services.AddDatabase();
 builder.Services.AddFeatures();
+builder.Services.AddAgent();
 
 WebApplication app = builder.Build();
 
