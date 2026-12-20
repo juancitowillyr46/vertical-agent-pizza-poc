@@ -93,13 +93,25 @@ public sealed class AgentTools(
             return Failed(AgentErrors.Tool("option_unavailable", "Option unavailable", $"{option.Name} está agotada. Ofrece otra opción del menú."));
         }
 
+        if (quantity > 0 && turn.Menu.FindUnsaidSize(option.OptionId, turn.Draft, turn.CustomerSaid, turn.LastReply) is { } unsaid)
+        {
+            return Failed(unsaid);
+        }
+
         if (quantity == 0 && turn.Draft.Items.All(item => item.OptionId != option.OptionId))
         {
+            if (turn.SwappedOut.Contains(option.OptionId))
+            {
+                return new ToolOutcome($"Quitado: {option.Name}.{MissingText(turn.Draft)}");
+            }
+
             return Failed(AgentErrors.Tool("item_not_in_order", "Item not in order", $"{option.Name} no está en el pedido."));
         }
 
-        string? notes = Text(call, "notes");
-        OrderDraft changed = turn.Draft.WithItem(option.OptionId, quantity, notes);
+        // The model adds the new product and forgets to remove the old one.
+        MenuSwap? swap = quantity > 0 ? turn.Menu.FindSwapped(option.OptionId, turn.Draft, turn.Message) : null;
+        string? notes = Text(call, "notes") ?? (swap is { IsSameProduct: true } ? swap.Item.Notes : null);
+        OrderDraft changed = (swap is null ? turn.Draft : turn.Draft.WithItem(swap.Item.OptionId, 0, null)).WithItem(option.OptionId, quantity, notes);
         if (FindErrors(changed, "Items[") is { } error)
         {
             return Failed(error);
@@ -107,6 +119,12 @@ public sealed class AgentTools(
 
         turn.Draft = changed;
         string line = quantity == 0 ? $"Quitado: {option.Name}" : $"Guardado: {quantity} x {option.Name}{(notes is null ? "" : $" ({notes})")}";
+        if (swap is not null)
+        {
+            turn.SwappedOut.Add(swap.Item.OptionId);
+            line += $". Quitado: {swap.Name}";
+        }
+
         return new ToolOutcome($"{line}.{MissingText(changed)}");
     }
 
@@ -117,6 +135,17 @@ public sealed class AgentTools(
 
         // With a shared location the model tends to save "Esta es mi ubicación" as the address.
         string? address = Text(call, "address") is { } place && !place.Contains("ubicación", StringComparison.OrdinalIgnoreCase) ? place : null;
+
+        // The model makes up a whole customer when it has none.
+        string[] unsaid = [.. new[] { name, phone, address }.OfType<string>().Where(value => !Spanish.IsSaid(value, turn.CustomerSaid))];
+        if (unsaid.Length > 0)
+        {
+            return Failed(AgentErrors.Tool(
+                "data_not_given",
+                "Data not given",
+                $"El cliente no dijo: {string.Join("; ", unsaid)}. Guarda solo lo que escribió, con sus palabras, y pídele lo que falte."));
+        }
+
         (string? Value, string Property)[] given = [(name, "Customer.Name"), (phone, "Customer.Phone"), (address, "Address")];
         string[] properties = [.. given.Where(field => field.Value is not null).Select(field => field.Property)];
         if (properties.Length == 0)
@@ -236,9 +265,18 @@ public sealed class AgentTools(
 
     /// <summary>Null if the model omitted the argument or sent it blank.</summary>
     private static string? Text(FunctionCallContent call, string name) =>
-        call.Arguments?.TryGetValue(name, out object? value) == true && Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim() is { Length: > 0 } text
+        call.Arguments?.TryGetValue(name, out object? value) == true && Plain(value)?.Trim() is { Length: > 0 } text
             ? text
             : null;
+
+    /// <summary>The model sometimes copies the schema and puts the value in it: {"type":"string","description":"sin cebolla"}.</summary>
+    private static string? Plain(object? value) => value switch
+    {
+        JsonElement { ValueKind: JsonValueKind.Object } copied =>
+            copied.TryGetProperty("description", out JsonElement inner) && inner.ValueKind == JsonValueKind.String ? inner.GetString() : null,
+        JsonElement { ValueKind: JsonValueKind.Array } => null,
+        _ => Convert.ToString(value, CultureInfo.InvariantCulture),
+    };
 
     private static AIFunctionDeclaration Declare(string name, string description, string schema) =>
         AIFunctionFactory.CreateDeclaration(name, description, JsonSerializer.Deserialize<JsonElement>(schema));

@@ -115,12 +115,74 @@ public sealed class ChatTests
     [Fact]
     public async Task Invalid_customer_data_is_not_saved()
     {
-        _api.Model.Calls(("set_customer", new { name = "", phone = "call me", address = "" })).Says("Dame un teléfono válido.");
+        _api.Model.Calls(("set_customer", new { name = "", phone = "llámame", address = "" })).Says("Dame un teléfono válido.");
 
         string id = (await SendAsync(null, "llámame")).Text("conversationId")!;
 
         Assert.Contains("invalid_parameters", LastToolResult(), StringComparison.Ordinal);
         Assert.Null(await _api.ScalarAsync<string>($"select draft->>'Phone' from conversations where id = '{id}'"));
+    }
+
+    [Theory]
+    [InlineData("""{"type":"string","description":"sin cebolla"}""", "Guardado: 1 x Pepperoni Pizza - Large (sin cebolla).")]
+    [InlineData("{}", "Guardado: 1 x Pepperoni Pizza - Large.")]
+    public async Task Notes_sent_as_an_object_are_never_saved_as_code(string notes, string saved)
+    {
+        _api.Model.Calls(("set_item", new { product = "Pepperoni Pizza", size = "Large", quantity = 1, notes = JsonSerializer.Deserialize<JsonElement>(notes) })).Says("Listo.");
+
+        await SendAsync(null, "una pepperoni grande sin cebolla");
+
+        Assert.StartsWith(saved, LastToolResult(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_customer_the_model_made_up_is_not_saved()
+    {
+        _api.Model.Calls(("set_customer", new { name = "Juan Pérez", phone = "444-555-6666", address = "Calle Real 123" })).Says("¿Qué quieres pedir?");
+
+        string id = (await SendAsync(null, "Hola, quiero lo de siempre")).Text("conversationId")!;
+
+        Assert.Contains("data_not_given", LastToolResult(), StringComparison.Ordinal);
+        Assert.Null(await _api.ScalarAsync<string>($"select draft->>'Name' from conversations where id = '{id}'"));
+    }
+
+    [Fact]
+    public async Task A_size_nobody_said_is_asked_and_its_answer_is_saved()
+    {
+        _api.Model.Calls(("set_item", new { product = "Margherita Pizza", size = "Large", quantity = 1 })).Says("¿Mediana o grande?");
+        string id = (await SendAsync(null, "Una margarita")).Text("conversationId")!;
+        Assert.Contains("size_required", LastToolResult(), StringComparison.Ordinal);
+
+        _api.Model.Says("Una margarita mediana, ¿y tu dirección?")
+            .Calls(("set_item", new { product = "Margherita Pizza", size = "Medium", quantity = 1 })).Says("¿Cuál es tu dirección?");
+        await SendAsync(id, "Mediana");
+
+        Assert.Contains("Margherita Pizza - Medium", LastToolResult(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Cambia la pepperoni por un agua", "Water", null, "- 1 x Water - 600 ml: $4.000")]
+    [InlineData("La pizza mejor mediana", "Pepperoni Pizza", "Medium", "- 1 x Pepperoni Pizza - Medium (sin cebolla): $28.000")]
+    public async Task A_swap_takes_out_the_old_product(string message, string product, string? size, string line)
+    {
+        string id = await StartCompleteOrderAsync();
+
+        _api.Model.Calls(("set_item", new { product, size, quantity = 1 }), ("set_item", new { product = "Pepperoni Pizza", size = "Large", quantity = 0 })).Says("Listo.");
+        JsonElement reply = await SendAsync(id, message);
+
+        Assert.Contains($"Resumen de tu pedido:\n{line}\nSubtotal", reply.Text("reply"), StringComparison.Ordinal);
+        Assert.DoesNotContain("Error", LastToolResult(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_code_says_that_the_location_is_not_covered_if_the_model_does_not()
+    {
+        _api.Model.Calls(Pepperoni).Says("Ya tengo tu pedido.").Says("Entendido, confirmamos tu pedido.").Says("Dame otra ubicación.");
+
+        JsonElement reply = await SendAsync(null, "Una pepperoni grande", SeedData.Bogota);
+        Assert.StartsWith("Ya tengo tu pedido.\n\nPor ahora no llegamos a esa ubicación", reply.Text("reply"), StringComparison.Ordinal);
+
+        Assert.StartsWith("Dame otra ubicación.\n\nPor ahora no llegamos", (await SendAsync(reply.Text("conversationId"), "Sí, confirmo")).Text("reply"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -209,6 +271,27 @@ public sealed class ChatTests
     }
 
     [Fact]
+    public async Task A_plain_cancellation_empties_the_draft_without_the_model()
+    {
+        string id = await StartCompleteOrderAsync();
+        int requests = _api.Model.Requests.Count;
+
+        JsonElement reply = await SendAsync(id, "Ya no quiero nada, cancela el pedido");
+
+        Assert.Equal("Listo, cancelé tu pedido. Si quieres pedir otra cosa, dime.", reply.Text("reply"));
+        Assert.Equal(requests, _api.Model.Requests.Count);
+        Assert.Equal("[]", await _api.ScalarAsync<string>($"select (draft->'Items')::text from conversations where id = '{id}'"));
+    }
+
+    [Fact]
+    public async Task The_model_explains_when_there_is_nothing_to_cancel()
+    {
+        _api.Model.Says("No tienes ningún pedido.");
+
+        Assert.Equal("No tienes ningún pedido.", (await SendAsync(null, "cancela")).Text("reply"));
+    }
+
+    [Fact]
     public async Task The_model_can_repeat_the_real_amounts_but_not_invent_the_progress()
     {
         string id = await StartCompleteOrderAsync();
@@ -285,12 +368,12 @@ public sealed class ChatTests
     {
         string id = await StartCompleteOrderAsync();
         _api.Model.Calls(("cancel_order", Nothing)).Says("Tu pedido ha sido cancelado.");
-        Assert.Equal("Tu pedido ha sido cancelado.", (await SendAsync(id, "cancela")).Text("reply"));
+        Assert.Equal("Tu pedido ha sido cancelado.", (await SendAsync(id, "me arrepentí, cancela")).Text("reply"));
 
-        _api.Model.Calls(Pepperoni).Says("Listo.").Calls(("cancel_order", Nothing)).Says("Cancelado.");
+        _api.Model.Calls(Pepperoni).Says("Listo.");
         await SendAsync(id, "otra vez la pepperoni grande");
         string orderId = (await SendAsync(id, "sí")).Text("orderId")!;
-        await SendAsync(id, "cancela");
+        Assert.StartsWith("Listo, cancelé tu pedido.", (await SendAsync(id, "cancela")).Text("reply"), StringComparison.Ordinal);
         Assert.Contains("está cancelado", (await SendAsync(id, "¿cómo va?")).Text("reply"), StringComparison.Ordinal);
         Assert.Equal("cancelled", await _api.ScalarAsync<string>($"select status from orders where id = '{orderId}'"));
     }
@@ -358,7 +441,7 @@ public sealed class ChatTests
     private async Task<string> StartCompleteOrderAsync()
     {
         _api.Model.Calls(Pepperoni, Customer).Says("Perfecto.");
-        return (await SendAsync(null, "Una pepperoni grande sin cebolla", SeedData.Pereira)).Text("conversationId")!;
+        return (await SendAsync(null, "Una pepperoni grande sin cebolla. Soy Carlos, 300 123 4567, Calle 10 # 5-20", SeedData.Pereira)).Text("conversationId")!;
     }
 
     private Task<JsonElement> SendAsync(string? conversationId, string message, object? location = null) =>

@@ -7,7 +7,8 @@ namespace PizzaAgent.Api.Agent;
 
 /// <param name="State">Short description of the order for the model.</param>
 /// <param name="Summary">Summary for the customer; null while something is missing or wrong.</param>
-public sealed record DraftEvaluation(string State, string? Summary);
+/// <param name="IsOutOfCoverage">Whether no restaurant delivers to the shared location.</param>
+public sealed record DraftEvaluation(string State, string? Summary, bool IsOutOfCoverage);
 
 /// <summary>Prices the draft and checks its coverage, so neither depends on the model.</summary>
 public sealed class DraftEvaluator(AppDbContext db, CalculateTotalHandler calculateTotal)
@@ -30,7 +31,7 @@ public sealed class DraftEvaluator(AppDbContext db, CalculateTotalHandler calcul
         string? summary = quote is { IsSuccess: true } priced && nearest is not null && draft.Missing().Count == 0
             ? Summarize(draft, priced.Value, nearest)
             : null;
-        return new DraftEvaluation(string.Join(' ', Describe(draft, quote, nearest, summary)), summary);
+        return new DraftEvaluation(string.Join(' ', Describe(draft, quote, nearest, summary)), summary, draft.Location is not null && nearest is null);
     }
 
     private static IEnumerable<string> Describe(OrderDraft draft, Result<CalculateTotalResponse>? quote, CoveringRestaurant? nearest, string? summary)

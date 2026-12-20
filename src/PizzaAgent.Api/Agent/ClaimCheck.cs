@@ -29,6 +29,12 @@ internal static partial class ClaimCheck
     [GeneratedRegex(@"\b(en camino|en preparación)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Progress();
 
+    /// <summary>Whether the reply already tells the customer that the location is not covered.</summary>
+    public static bool SaysNotCovered(string reply) => NotCovered().IsMatch(reply);
+
+    [GeneratedRegex(@"\b(no (llegamos|entregamos|tenemos cobertura|hay cobertura)|(fuera de|sin) (nuestra |la )?(zona|cobertura|área))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NotCovered();
+
     private static IEnumerable<int> Amounts(string text) =>
         Amount().Matches(text)
             .Select(match => int.TryParse(string.Concat(match.Value.Where(char.IsAsciiDigit)), NumberStyles.None, CultureInfo.InvariantCulture, out int amount) ? amount : -1);
@@ -40,7 +46,7 @@ internal static partial class ClaimCheck
     [GeneratedRegex(@"(?<!\bno )\b(agregué|añadí|actualicé|cambié|quité|(he|hemos|ha sido|está|quedó) (agregado|añadido|actualizado|cambiado|modificado|quitado))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Added();
 
-    [GeneratedRegex(@"(?<!\bno )\b(confirmé|(he|has|hemos|está|quedó|queda|ha sido) confirmado|pedido confirmado)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<!\bno )\b(confirmé|(he|has|hemos|está|quedó|queda|ha sido) confirmado|pedido confirmado|(?<!\b(así|luego|después|entonces) )confirmamos (tu|el) pedido|(vamos a|estamos) prepar(ar|ando))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Confirmed();
 
     [GeneratedRegex(@"(?<!\bno )\b(cancelé|(he|hemos|está|quedó|queda|ha sido) cancelado|pedido cancelado)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
