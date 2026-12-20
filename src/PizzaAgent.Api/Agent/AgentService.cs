@@ -23,6 +23,8 @@ public sealed class AgentService(
 {
     private const string NotUnderstood = "Perdona, no pude completar eso. ¿Me lo dices con otras palabras?";
 
+    private const string NotCovered = "Por ahora no llegamos a esa ubicación, así que no puedo tomar el pedido ahí. Si quieres, comparte otra.";
+
     public async Task<Result<AgentReply>> ReplyAsync(Guid? conversationId, string message, DraftLocation? location, CancellationToken ct)
     {
         using IDisposable? lease = conversationId is { } id ? locks.TryTake(id) : null;
@@ -39,7 +41,12 @@ public sealed class AgentService(
 
         IReadOnlyList<Message> history = await store.HistoryAsync(conversation.Id, options.Value.HistoryMessages, ct);
         var menu = new MenuCatalog((await getMenu.Handle(null, ct)).Items);
-        var turn = new AgentTurn(conversation, menu, Spoken(history, message));
+        var turn = new AgentTurn(
+            conversation,
+            menu,
+            message,
+            string.Join(' ', [.. history.Where(m => m.Role == MessageRole.User).Select(m => m.Content), message]),
+            history.LastOrDefault(m => m.Role == MessageRole.Assistant)?.Content);
         if (location is not null)
         {
             turn.Draft = turn.Draft with { Location = location };
@@ -53,7 +60,7 @@ public sealed class AgentService(
             return answer.Error;
         }
 
-        string reply = await WithSummaryAsync(turn, answer.Value, ct);
+        string reply = await WithOrderFactsAsync(turn, answer.Value, sharedLocation: location is not null, ct);
         await store.SaveMessageAsync(conversation, MessageRole.Assistant, reply, ct);
         return new AgentReply(conversation.Id, reply, (await store.LastOrderAsync(conversation.Id, ct))?.Id);
     }
@@ -74,7 +81,9 @@ public sealed class AgentService(
         bool somethingChanged = false;
         bool cancelled = false;
         bool corrected = false;
-        bool orderTouched = turn.Draft.Items.Count == 0 || !turn.Menu.IsAnyMentioned(message);
+
+        // A size alone ("mediana") answers a question about the order, even if nothing is saved yet.
+        bool orderTouched = !turn.Menu.IsAnySizeSaid(message) && (turn.Draft.Items.Count == 0 || !turn.Menu.IsAnyMentioned(message));
         for (int i = 0; i < options.Value.MaxIterations; i++)
         {
             Result<ChatResponse> response = await model.AskAsync(messages, AgentTools.Declarations, ct);
@@ -143,6 +152,12 @@ public sealed class AgentService(
             return await store.LastOrderAsync(turn.Conversation.Id, ct) is null ? "Tu pedido aún no está confirmado." : null;
         }
 
+        if (Spanish.IsPlainCancel(message))
+        {
+            ToolOutcome cancelled = await RunAsync(new FunctionCallContent("cancel", AgentTools.CancelOrderName), turn, ct);
+            return cancelled.IsError ? null : "Listo, cancelé tu pedido. Si quieres pedir otra cosa, dime.";
+        }
+
         // The summary and its question are the end of the last reply, so a plain yes can only accept them.
         return turn.Draft.ShownSummary is not null && Spanish.IsPlainYes(message)
             ? (await RunAsync(new FunctionCallContent("confirm", AgentTools.ConfirmOrderName), turn, ct)).FinalReply
@@ -182,12 +197,18 @@ public sealed class AgentService(
 
     /// <summary>
     /// Adds the summary to every reply while the order is complete. If the model says it changed something and did not,
-    /// the customer still reads the real order right before confirming it.
+    /// the customer still reads the real order right before confirming it. The model also forgets to say that the
+    /// location is not covered, so the code says it.
     /// </summary>
-    private async Task<string> WithSummaryAsync(AgentTurn turn, string reply, CancellationToken ct)
+    private async Task<string> WithOrderFactsAsync(AgentTurn turn, string reply, bool sharedLocation, CancellationToken ct)
     {
         OrderDraft draft = turn.Draft;
-        string? summary = (await evaluator.EvaluateAsync(draft, ct)).Summary;
+        (_, string? summary, bool isOutOfCoverage) = await evaluator.EvaluateAsync(draft, ct);
+        if (isOutOfCoverage && (sharedLocation || draft.Items.Count > 0) && !ClaimCheck.SaysNotCovered(reply))
+        {
+            return $"{reply}\n\n{NotCovered}";
+        }
+
         if (summary is null)
         {
             return reply;
@@ -231,12 +252,4 @@ public sealed class AgentService(
         message.Role == MessageRole.Assistant && message.Content.IndexOf(DraftEvaluator.SummaryTitle, StringComparison.Ordinal) is > 0 and int start
             ? message.Content[..start].TrimEnd()
             : message.Content;
-
-    private static string Spoken(IReadOnlyList<Message> history, string message) =>
-        string.Join(' ',
-        [
-            .. history.Where(m => m.Role == MessageRole.User).Select(m => m.Content),
-            history.LastOrDefault(m => m.Role == MessageRole.Assistant)?.Content,
-            message,
-        ]);
 }

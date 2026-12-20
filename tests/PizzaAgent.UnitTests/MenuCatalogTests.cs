@@ -62,6 +62,37 @@ public sealed class MenuCatalogTests
         Assert.Equal(cola, found.Value.OptionId);
     }
 
+    [Theory]
+    [InlineData("Margherita Pizza", "Large", "una margarita", null, false)]
+    [InlineData("Margherita Pizza", "Large", "una margarita", "¿Mediana o grande?", false)]
+    [InlineData("Margherita Pizza", "Large", "la margarita. sí", "¿La quieres grande?", true)]
+    [InlineData("Margherita Pizza", "Large", "dos margaritas grandes", null, true)]
+    [InlineData("Cola", "400 ml", "una cola de 400", null, true)]
+    [InlineData("Cola", "1.5 L", "una cola de 1.5L", null, true)]
+    [InlineData("Cola", "1.5 L", "una cola de litro y medio", null, true)]
+    [InlineData("Water", null, "un agua", null, true)]
+    public void The_size_has_to_come_from_the_customer(string product, string? size, string said, string? lastReply, bool isSaid) =>
+        Assert.Equal(isSaid, Menu.FindUnsaidSize(Option(product, size), new OrderDraft(), said, lastReply) is null);
+
+    [Theory]
+    [InlineData("cambia la cola por un agua", "Water", null, "Cola - 400 ml")]
+    [InlineData("un agua en vez de la gaseosa", "Water", null, "Cola - 400 ml")]
+    [InlineData("y la pizza mejor grande", "Pepperoni Pizza", "Large", "Pepperoni Pizza - Medium")]
+    [InlineData("cambia la pepperoni mediana por una grande", "Pepperoni Pizza", "Large", "Pepperoni Pizza - Medium")]
+    [InlineData("cambia la cola por otra pepperoni, grande", "Pepperoni Pizza", "Large", "Cola - 400 ml")]
+    [InlineData("y una pepperoni grande", "Pepperoni Pizza", "Large", null)]
+    [InlineData("mejor agrega otra pepperoni grande", "Pepperoni Pizza", "Large", null)]
+    [InlineData("mejor dos pepperoni y un agua", "Water", null, null)]
+    [InlineData("cambia la dirección por favor, y un agua", "Water", null, null)]
+    public void Knows_what_a_new_product_replaces(string message, string product, string? size, string? expected)
+    {
+        OrderDraft draft = new OrderDraft().WithItem(Option("Pepperoni Pizza", "Medium"), 1, null).WithItem(Option("Cola", "400 ml"), 1, null);
+
+        Assert.Equal(expected, Menu.FindSwapped(Option(product, size), draft, message)?.Name);
+    }
+
+    private static Guid Option(string product, string? size) => Menu.Find(product, size, new OrderDraft(), product).Value.OptionId;
+
     private static MenuItemResponse Item(string name, params string[] sizes) =>
         new(Guid.NewGuid(), name, "any", ProductKind.Item, [.. sizes.Select(size => new MenuOptionResponse(Guid.NewGuid(), size, 1000, true))], null);
 }

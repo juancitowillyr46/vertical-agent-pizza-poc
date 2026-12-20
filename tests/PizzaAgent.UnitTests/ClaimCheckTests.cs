@@ -42,10 +42,36 @@ public sealed class ClaimCheckTests
     public void Recognizes_only_a_plain_yes(string message, bool isYes) => Assert.Equal(isYes, Spanish.IsPlainYes(message));
 
     [Theory]
+    [InlineData("Cancela el pedido", true)]
+    [InlineData("ya no quiero nada, cancela el pedido", true)]
+    [InlineData("Mejor cancélalo, gracias", true)]
+    [InlineData("Cancela la cola", false)]
+    [InlineData("No canceles", false)]
+    [InlineData("No quiero cancelar el pedido", false)]
+    [InlineData("¿Puedo cancelar el pedido?", false)]
+    [InlineData("Ya no quiero la cola", false)]
+    public void Recognizes_only_a_plain_cancellation(string message, bool cancels) => Assert.Equal(cancels, Spanish.IsPlainCancel(message));
+
+    [Theory]
     [InlineData("pepperoni", "peperoni", true)]
     [InlineData("margherita", "margarita", true)]
     [InlineData("cuatro", "cuanto", false)]
     public void Tolerates_typos_only_in_long_words(string a, string b, bool similar) => Assert.Equal(similar, Spanish.IsSimilar(a, b));
+
+    [Theory]
+    [InlineData("Entendido, confirmamos tu pedido.", true)]
+    [InlineData("Vamos a preparar el combo para ti.", true)]
+    [InlineData("Dame tu dirección y así confirmamos tu pedido.", false)]
+    public void Detects_an_order_that_does_not_exist(string reply, bool isFalse) =>
+        Assert.Equal(isFalse, ClaimCheck.IsFalse(reply, somethingChanged: true, cancelled: false, confirmed: false));
+
+    [Theory]
+    [InlineData("Carrera 7 # 20-15", "cra 7 #20-15", true)]
+    [InlineData("3115550101", "mi cel es 311 555 0101", true)]
+    [InlineData("Laura Pérez", "soy laura perez", true)]
+    [InlineData("Juan Pérez", "quiero lo de siempre", false)]
+    [InlineData("Calle Real 123", "calle 12", false)]
+    public void Knows_what_the_customer_wrote(string value, string said, bool isSaid) => Assert.Equal(isSaid, Spanish.IsSaid(value, said));
 
     [Fact]
     public void Allows_actions_that_did_happen()

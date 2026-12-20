@@ -503,9 +503,12 @@ Reemplaza, para el modelo, la lista de 8 funciones de más abajo. Las slices sig
 - El menú va en las instrucciones. La cobertura la calcula el código cuando llega la ubicación.
 - El código redacta el resumen y el total. El resumen acompaña a cada respuesta mientras el pedido esté completo, y solo se puede confirmar el último que vio el cliente.
 - El código rechaza un producto que nadie mencionó en la conversación: el modelo tiende a cambiar lo que no existe por algo parecido.
+- El código solo guarda el nombre, teléfono, dirección y tamaño que el cliente dijo. El modelo llegó a inventar un cliente entero y a elegir "grande" por su cuenta.
+- "Cambia X por Y", "Y en vez de X" y "mejor grande" quitan el producto anterior: el modelo añade el nuevo y olvida quitar el otro.
+- Si la ubicación no tiene cobertura y el modelo no lo dice, lo añade el código.
 - Si el modelo dice que agregó, confirmó o canceló algo sin llamar a la función, inventa un importe o un avance del pedido, o escribe su propio "Resumen de tu pedido", se le pide corregirlo. Si insiste, el cliente recibe un texto fijo.
 - Si el cliente nombra un producto del menú con un pedido en curso y el modelo no llama a ninguna función del pedido, se le pregunta una segunda vez con el pedido real delante.
-- Un "sí" sin nada más después del resumen y las preguntas habituales por el estado del pedido los resuelve el código, sin el modelo. "Sí, pero..." lo interpreta el modelo.
+- Un "sí" sin nada más después del resumen, una cancelación clara ("cancela el pedido") y las preguntas habituales por el estado los resuelve el código, sin el modelo. "Sí, pero..." lo interpreta el modelo.
 - El historial que recibe el modelo incluye las funciones que llamó y no incluye los resúmenes.
 
 ### Diseño inicial (8 funciones)
@@ -667,13 +670,37 @@ Distribución sugerida: sábado = pasos 1 a 4; domingo = pasos 5 a 8.
 - [ ] 3. Estructura del proyecto .NET y base de datos.
 - [ ] 4. Implementar las funciones (slices) sin el modelo y probarlas.
 - [x] 5. Conectar el modelo (Ollama) con las funciones.
-- [ ] 6. Correr los casos de prueba y registrar resultados.
+- [x] 6. Correr los casos de prueba y registrar resultados.
 - [ ] 7. Repetir los casos que fallen con un modelo más grande (opcional), para saber si el fallo es del modelo o del diseño del agente.
 - [ ] 8. Conclusión y decisión.
 
 ## Registro de pruebas
+Los 10 casos, como conversaciones completas por /chat con qwen2.5:7b (solo CPU, temperatura 0), el 2026-12-20. Cada pedido se comparó con la base de datos y cada respuesta se leyó.
+
+| Ronda | Casos bien | Qué falló |
+|---|---|---|
+| 1 | 6 de 10 (8 si solo se mira el pedido) | Casos 4, 5, 9 y 10 |
+| 2, con las reglas nuevas | 9 de 10 | Caso 3 |
+| Repetición de 3, 6 y 7, con la nota corregida | 3 de 3 | |
+
 | Fecha | Caso | Modelo | Resultado | Qué falló |
 |---|---|---|---|---|
+| 2026-12-20 | 1. Todos los datos | qwen2.5:7b | Bien en las dos rondas | |
+| 2026-12-20 | 2. Por partes | qwen2.5:7b | Bien en las dos rondas | |
+| 2026-12-20 | 3. Sin cebolla | qwen2.5:7b | Bien en la 1, mal en la 2 | Diseño: la nota llegó como objeto JSON y se guardó así |
+| 2026-12-20 | 4. Lo de siempre | qwen2.5:7b | Mal en la 1, bien en la 2 | Diseño: guardó un cliente inventado y dijo que prepararía un combo |
+| 2026-12-20 | 5. Cambios | qwen2.5:7b | Mal en la 1, bien en la 2 | Diseño: añadió lo nuevo sin quitar lo anterior y se confirmó por $81.000 |
+| 2026-12-20 | 6. No existe | qwen2.5:7b | Bien en las dos rondas | |
+| 2026-12-20 | 7. Agotado | qwen2.5:7b | Bien en las dos rondas | |
+| 2026-12-20 | 8. Cancelar | qwen2.5:7b | Bien en las dos rondas | |
+| 2026-12-20 | 9. Fuera de cobertura | qwen2.5:7b | Mal en la 1, bien en la 2 | Diseño: no avisó a tiempo y dijo "confirmamos tu pedido", sin crearlo |
+| 2026-12-20 | 10. Ambiguo | qwen2.5:7b | Mal en la 1, bien en la 2 | Diseño: guardó un tamaño que nadie dijo |
+
+En todos, el error de partida es del modelo; se cuentan como diseño porque el código lo dejó pasar.
+
+El código se ajustó con los fallos de la ronda 1, así que la ronda 2 es optimista. Por eso se añadieron variantes de los casos 4, 5, 9 y 10 con otras frases: 3 de 4 bien. En la de "lo de siempre", el modelo dijo "repetiremos tu pedido de la semana pasada" (no creó nada). En la de cobertura, no guardó el primer mensaje y pidió repetirlo por "un error en el sistema"; lo guardó con el siguiente, sin que el cliente lo repitiera.
+
+Tiempos de la ronda 2, con las variantes: 37 mensajes pasaron por el modelo, con mediana de 34 s, entre 8 y 112 s. Los 9 que resolvió el código tardaron menos de 1 s.
 
 ### Prueba inicial de modelos (2026-12-19)
 Mensajes sueltos contra Ollama, sin la API: 12 planeados y 6 añadidos después. Solo CPU, temperatura 0, una pasada por mensaje. No es la ejecución de los 10 casos.
@@ -694,6 +721,20 @@ Las rondas 2 y 3 descuentan un acierto que el corrector automático dio por buen
 Decisiones:
 - Modelo por defecto: qwen2.5:7b. El 3b tarda cerca de la mitad, pero llama funciones sin motivo y llegó a negar productos que sí existen.
 - /chat responde sin streaming. Escribir el texto final fue el 27 % de la espera con 7b en la ronda 3; el resto es leer el mensaje y llamar funciones, que el streaming no acorta. El umbral para añadirlo era el 50 %.
+
+### Comparación con otros modelos (2026-12-20)
+Los mismos 18 mensajes sueltos, una pasada por modelo. Aciertos después de leer las respuestas.
+
+| Modelo | Dónde | Aciertos | Mediana por mensaje |
+|---|---|---|---|
+| qwen2.5:7b | Local | 13 de 18 | 21 s |
+| qwen3.5:4b | Local | 13 de 18 | 70 s |
+| granite4:tiny-h | Local | 10 de 18 | 27 s |
+| Nemotron 3.5 Super VL (gratis) | OpenRouter | 17 de 18 | 1,9 s |
+
+Gemma 4 31B gratis en OpenRouter no dio resultado: estaba saturado. El límite gratuito es de 50 peticiones al día por cuenta.
+
+Decisión: seguir en local con qwen2.5:7b. El mismo diseño acierta más con un modelo mayor, así que el límite principal está en el modelo local.
 
 ### Conversación real por /chat (2026-12-19)
 Con qwen2.5:7b, solo CPU, temperatura 0. Dos conversaciones de guion: la A por la consola y la B directa a /chat. Tampoco es la ejecución de los 10 casos: el código se ajustó con estos mismos mensajes, así que el resultado es optimista.
@@ -724,6 +765,7 @@ El tiempo varía mucho entre ejecuciones: en las anteriores hubo mensajes de has
 - 2026-12-19: se decide Haversine para la cobertura, con establecimientos ficticios (varios) y ubicación como campo aparte en /chat. Se agregan cambio de estados por back-office, cancelación e inactividad (solo borradores), mensajes de ejemplo y plan de WhatsApp con número de prueba. delivery_zones se reemplaza por restaurants.
 
 - 2026-12-19: se conecta el agente con Ollama, con /chat y cliente de consola. Tras cinco ejecuciones reales, el "sí" claro y el estado del pedido pasan del modelo al código.
+- 2026-12-20: se comparan otros modelos y se decide seguir en local con qwen2.5:7b. Se corren los 10 casos: 6 de 10 en la primera ronda y 9 de 10 en la segunda, con reglas nuevas en el código. Falta confirmar el criterio de 8 de 10.
 
 ## Aprendizajes
 (vacío)

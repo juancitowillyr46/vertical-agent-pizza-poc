@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using PizzaAgent.Api.Domain;
 using PizzaAgent.Api.Features.Menu.GetMenu;
 
@@ -7,8 +8,11 @@ namespace PizzaAgent.Api.Agent;
 
 public sealed record MenuMatch(Guid OptionId, string Name, bool Available);
 
+/// <summary>Line of the order that the customer is changing for another one.</summary>
+public sealed record MenuSwap(DraftItem Item, string Name, bool IsSameProduct);
+
 /// <summary>The menu as the model reads it, and the way back from what the model wrote to a menu option.</summary>
-public sealed class MenuCatalog(IReadOnlyList<MenuItemResponse> items)
+public sealed partial class MenuCatalog(IReadOnlyList<MenuItemResponse> items)
 {
     /// <summary>Spanish name of the products whose English name a customer would not use.</summary>
     private static readonly Dictionary<string, string> SpanishNames = new(StringComparer.Ordinal)
@@ -30,10 +34,13 @@ public sealed class MenuCatalog(IReadOnlyList<MenuItemResponse> items)
     private static readonly Dictionary<string, string> SizeWords = new(StringComparer.Ordinal)
     {
         ["grande"] = "large",
+        ["grand"] = "large", // "grandes", as Spanish.Words returns it
         ["mediana"] = "medium",
         ["mediano"] = "medium",
         ["litro"] = "l",
     };
+
+    private static readonly HashSet<string> Units = new(StringComparer.Ordinal) { "ml", "l" };
 
     private static readonly HashSet<string> FillerWords = new(StringComparer.Ordinal) { "pizza", "de", "del", "con", "la", "el", "un", "una", "y" };
 
@@ -98,12 +105,83 @@ public sealed class MenuCatalog(IReadOnlyList<MenuItemResponse> items)
             ? item.Options[0]
             : SizeWithin(item, size ?? product) ?? (size is null && inDraft.Length == 1 ? inDraft[0] : null);
         return chosen is null
-            ? AgentErrors.Tool("size_required", "Size required", $"{item.Name} viene en: {string.Join(", ", item.Options.Select(option => option.Label))}. Pregunta cuál quiere.")
+            ? SizeRequired(item)
             : new MenuMatch(chosen.Id, $"{item.Name} - {chosen.Label}", chosen.Available);
     }
 
     /// <summary>Whether a message names any product.</summary>
     public bool IsAnyMentioned(string message) => items.Any(item => IsMentioned(item, message));
+
+    /// <summary>Whether a message says a size of any product that has several.</summary>
+    public bool IsAnySizeSaid(string message) =>
+        items.Where(item => item.Options.Count > 1).SelectMany(item => item.Options).Any(option => IsSizeSaid(option.Label, message));
+
+    /// <summary>
+    /// Error if the size of a new line was chosen by the model. The customer has to say it, or accept the only one
+    /// the agent offered.
+    /// </summary>
+    public Error? FindUnsaidSize(Guid optionId, OrderDraft draft, string customerSaid, string? lastReply)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        ArgumentNullException.ThrowIfNull(customerSaid);
+        if (ItemOf(optionId) is not { Options.Count: > 1 } item || draft.Items.Any(line => line.OptionId == optionId))
+        {
+            return null;
+        }
+
+        Guid[] offered = [.. item.Options.Where(option => lastReply is not null && IsSizeSaid(option.Label, lastReply)).Select(option => option.Id)];
+        return IsSizeSaid(LabelOf(item, optionId), customerSaid) || (offered.Length == 1 && offered[0] == optionId) ? null : SizeRequired(item);
+    }
+
+    /// <summary>Line that a new option takes the place of, if the message swaps products or corrects the size. Null if it is unclear.</summary>
+    public MenuSwap? FindSwapped(Guid newOptionId, OrderDraft draft, string message)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        ArgumentNullException.ThrowIfNull(message);
+        if (ItemOf(newOptionId) is not { } newItem || draft.Items.Any(line => line.OptionId == newOptionId))
+        {
+            return null;
+        }
+
+        (DraftItem Line, MenuItemResponse Item)[] lines =
+            [.. draft.Items.Select(line => (line, ItemOf(line.OptionId))).Where(pair => pair.Item2 is not null).Select(pair => (pair.line, pair.Item2!))];
+        if (Spanish.SwappedOut(message) is { } outgoing)
+        {
+            (DraftItem Line, MenuItemResponse Item)[] named = [.. lines.Where(pair => IsMentioned(pair.Item, outgoing))];
+            if (named.Length > 1)
+            {
+                named = [.. named.Where(pair => IsSizeSaid(LabelOf(pair.Item, pair.Line.OptionId), outgoing))];
+            }
+
+            if (named.Length == 1)
+            {
+                return ToSwap(named[0]);
+            }
+        }
+
+        (DraftItem Line, MenuItemResponse Item)[] otherSizes = [.. lines.Where(pair => pair.Item == newItem)];
+        return otherSizes.Length == 1 && Spanish.CorrectsChoice(message) ? ToSwap(otherSizes[0]) : null;
+
+        MenuSwap ToSwap((DraftItem Line, MenuItemResponse Item) pair) =>
+            new(pair.Line, $"{pair.Item.Name} - {LabelOf(pair.Item, pair.Line.OptionId)}", pair.Item == newItem);
+    }
+
+    private MenuItemResponse? ItemOf(Guid optionId) => items.FirstOrDefault(item => item.Options.Any(option => option.Id == optionId));
+
+    private static string LabelOf(MenuItemResponse item, Guid optionId) => item.Options.First(option => option.Id == optionId).Label;
+
+    private static Error SizeRequired(MenuItemResponse item) =>
+        AgentErrors.Tool("size_required", "Size required", $"{item.Name} viene en: {string.Join(", ", item.Options.Select(option => option.Label))}. Pregunta cuál quiere.");
+
+    /// <summary>Whether a text says a size, with or without its unit: "400", "400ml" or "litro y medio".</summary>
+    private static bool IsSizeSaid(string label, string text) =>
+        SizeWordsOf(text).Contains(SizeWordsOf(label), StringComparison.Ordinal);
+
+    private static string SizeWordsOf(string text) =>
+        $" {string.Join(' ', Spanish.Words(UnitStart().Replace(text.Replace("litro y medio", "1.5 l", StringComparison.OrdinalIgnoreCase), " ")).Select(ToLabelWord).Where(word => !Units.Contains(word)))} ";
+
+    [GeneratedRegex(@"(?<=\d)(?=\p{L})", RegexOptions.CultureInvariant)]
+    private static partial Regex UnitStart();
 
     private List<MenuItemResponse> ProductsNamed(string product)
     {
