@@ -9,6 +9,10 @@ public sealed class Conversation
 {
     public Guid Id { get; set; }
     public ConversationStatus Status { get; set; }
+
+    /// <summary>Order being built, as JSON.</summary>
+    public string Draft { get; set; } = "{}";
+
     public DateTime LastActivityAt { get; set; }
     public DateTime CreatedAt { get; set; }
 }
@@ -21,6 +25,7 @@ public sealed class ConversationConfiguration : IEntityTypeConfiguration<Convers
         builder.ToTable("conversations", t => t.HasCheckConstraint("ck_conversations_status", SnakeCaseEnum.InList<ConversationStatus>("status")));
         builder.Property(x => x.Id).HasGeneratedId();
         builder.Property(x => x.Status).HasDefaultValue(ConversationStatus.Active);
+        builder.Property(x => x.Draft).HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb");
         builder.Property(x => x.LastActivityAt).DefaultsToNow();
         builder.Property(x => x.CreatedAt).DefaultsToNow();
     }

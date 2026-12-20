@@ -7,7 +7,7 @@ namespace PizzaAgent.Api.Features.Orders.CreateOrder;
 
 public sealed class CreateOrderHandler(AppDbContext db, TimeProvider time)
 {
-    public async Task<Result<CreateOrderResponse>> Handle(CreateOrderRequest request, CancellationToken ct)
+    public async Task<Result<CreateOrderResponse>> Handle(CreateOrderRequest request, Guid? conversationId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (!request.Confirmed)
@@ -28,16 +28,17 @@ public sealed class CreateOrderHandler(AppDbContext db, TimeProvider time)
         }
 
         CoveringRestaurant nearest = covering[0];
-        Order order = BuildOrder(request, pricing.Value, nearest);
+        Order order = BuildOrder(request, conversationId, pricing.Value, nearest);
         order.Confirm(time.GetUtcNow().UtcDateTime);
         db.Add(order);
         await db.SaveChangesAsync(ct);
         return ToResponse(order, pricing.Value, nearest);
     }
 
-    private static Order BuildOrder(CreateOrderRequest request, PricedOrder priced, CoveringRestaurant restaurant) =>
+    private static Order BuildOrder(CreateOrderRequest request, Guid? conversationId, PricedOrder priced, CoveringRestaurant restaurant) =>
         new()
         {
+            ConversationId = conversationId,
             CustomerName = request.Customer!.Name!.Trim(),
             CustomerPhone = request.Customer.Phone!,
             Address = request.Address!.Trim(),

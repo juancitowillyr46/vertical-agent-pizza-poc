@@ -72,6 +72,13 @@ namespace PizzaAgent.Api.Infrastructure.Database.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<string>("Draft")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("draft")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
                     b.Property<DateTime>("LastActivityAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")

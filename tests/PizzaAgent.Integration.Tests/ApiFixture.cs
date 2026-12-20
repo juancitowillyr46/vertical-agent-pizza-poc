@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using PizzaAgent.Api.Configuration;
 using PizzaAgent.Api.Infrastructure.Database;
@@ -17,6 +20,8 @@ public sealed class ApiFixture : IAsyncLifetime, IDisposable
 
     public HttpClient Client => _client ?? throw new InvalidOperationException("The fixture is not initialized.");
 
+    public ScriptedChatClient Model { get; } = new();
+
     public async Task InitializeAsync()
     {
         await _container.StartAsync();
@@ -28,7 +33,7 @@ public sealed class ApiFixture : IAsyncLifetime, IDisposable
         }
 
         await ExecuteAsync(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "seed.sql")));
-        _factory = new ApiFactory(_container.GetConnectionString());
+        _factory = new ApiFactory(_container.GetConnectionString(), Model);
         _client = _factory.CreateClient();
     }
 
@@ -38,6 +43,7 @@ public sealed class ApiFixture : IAsyncLifetime, IDisposable
     {
         _client?.Dispose();
         _factory?.Dispose();
+        Model.Dispose();
     }
 
     public async Task ExecuteAsync(string sql)
@@ -55,10 +61,12 @@ public sealed class ApiFixture : IAsyncLifetime, IDisposable
         return value is null or DBNull ? default : (T)value;
     }
 
-    private sealed class ApiFactory(string connectionString) : WebApplicationFactory<Program>
+    private sealed class ApiFactory(string connectionString, IChatClient model) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder) =>
-            builder.UseSetting("ConnectionStrings:Default", connectionString);
+            builder.UseSetting("ConnectionStrings:Default", connectionString)
+                .UseSetting("Model:TimeoutSeconds", "2")
+                .ConfigureTestServices(services => services.AddSingleton(model));
     }
 }
 
