@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PizzaAgent.Api/PizzaAgent.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PizzaAgent.UnitTests/PizzaAgent.UnitTests.csproj" />
+    <Project Path="tests/PizzaAgent.Integration.Tests/PizzaAgent.Integration.Tests.csproj" />
+  </Folder>
+</Solution>
